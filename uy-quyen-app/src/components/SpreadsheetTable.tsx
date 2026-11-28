@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
   AlertTriangle,
   Copy,
   Download,
@@ -12,6 +13,8 @@ import {
 } from 'lucide-react'
 import { AuthorizerPerson, PersonFieldKey } from '../types'
 import { applyPastedGrid, parseClipboardGrid } from '../utils/excel'
+import { formatDateWhileTyping, normalizeDateString } from '../utils/date'
+import { RowValidationResult } from '../utils/validation'
 
 const COLUMNS: {
   key: PersonFieldKey
@@ -85,7 +88,7 @@ const COLUMN_ORDER: PersonFieldKey[] = COLUMNS.map((c) => c.key)
 
 interface SpreadsheetTableProps {
   people: AuthorizerPerson[]
-  issuesMap: Record<string, string[]>
+  validationMap: Record<string, RowValidationResult>
   onChangePeople: (next: AuthorizerPerson[]) => void
   onPreview: (index: number) => void
   onExportExcel: () => void
@@ -94,7 +97,7 @@ interface SpreadsheetTableProps {
 
 export function SpreadsheetTable({
   people,
-  issuesMap,
+  validationMap,
   onChangePeople,
   onPreview,
   onExportExcel,
@@ -105,7 +108,10 @@ export function SpreadsheetTable({
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null)
   const cellRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({})
 
-  const warningCount = Object.keys(issuesMap).length
+  const errorRowCount = Object.values(validationMap).filter((v) => v.hasError).length
+  const warningRowCount = Object.values(validationMap).filter(
+    (v) => !v.hasError && v.hasWarning
+  ).length
   const selectedCount = people.filter((p) => p.selected).length
   const allSelected = people.length > 0 && selectedCount === people.length
 
@@ -142,8 +148,25 @@ export function SpreadsheetTable({
   }
 
   const updateCell = (id: string, field: PersonFieldKey, value: string) => {
+    const isDateField = field === 'ngaySinh' || field === 'ngayCap'
     onChangePeople(
-      people.map((p) => (p.id === id ? { ...p, [field]: value } : p))
+      people.map((p) => {
+        if (p.id !== id) return p
+        const nextVal = isDateField
+          ? formatDateWhileTyping(value, p[field])
+          : value
+        return { ...p, [field]: nextVal }
+      })
+    )
+  }
+
+  const normalizeDateCell = (id: string, field: 'ngaySinh' | 'ngayCap') => {
+    onChangePeople(
+      people.map((p) => {
+        if (p.id !== id) return p
+        const normalized = normalizeDateString(p[field])
+        return normalized === p[field] ? p : { ...p, [field]: normalized }
+      })
     )
   }
 
@@ -254,10 +277,16 @@ export function SpreadsheetTable({
                 Chọn xuất: {selectedCount}/{people.length}
               </span>
             )}
-            {warningCount > 0 && (
+            {errorRowCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+                <AlertCircle className="h-3.5 w-3.5" />
+                {errorRowCount} dòng lỗi
+              </span>
+            )}
+            {warningRowCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                 <AlertTriangle className="h-3.5 w-3.5" />
-                {warningCount} dòng cần kiểm tra
+                {warningRowCount} dòng cảnh báo
               </span>
             )}
           </div>
@@ -395,14 +424,16 @@ export function SpreadsheetTable({
             </div>
 
             {filteredItems.map(({ person, originalIndex }) => {
-              const rowIssues = issuesMap[person.id]
+              const rowVal = validationMap[person.id]
               return (
                 <div
                   key={person.id}
                   className={`space-y-3 p-4 ${
-                    rowIssues
-                      ? 'bg-amber-50/40 dark:bg-amber-500/5'
-                      : 'bg-white dark:bg-slate-900/60'
+                    rowVal?.hasError
+                      ? 'bg-rose-50/40 dark:bg-rose-500/5'
+                      : rowVal?.hasWarning
+                        ? 'bg-amber-50/40 dark:bg-amber-500/5'
+                        : 'bg-white dark:bg-slate-900/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -445,10 +476,25 @@ export function SpreadsheetTable({
                     </div>
                   </div>
 
-                  {rowIssues && (
-                    <div className="flex items-start gap-1.5 rounded-lg bg-amber-100/70 px-3 py-2 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>{rowIssues.join(' • ')}</span>
+                  {rowVal && (
+                    <div className="space-y-1">
+                      {rowVal.issues.map((issue, idx) => (
+                        <div
+                          key={idx}
+                          className={`flex items-start gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium ${
+                            issue.severity === 'error'
+                              ? 'bg-rose-100/80 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300'
+                              : 'bg-amber-100/70 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                          }`}
+                        >
+                          {issue.severity === 'error' ? (
+                            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{issue.message}</span>
+                        </div>
+                      ))}
                     </div>
                   )}
 
@@ -474,11 +520,13 @@ export function SpreadsheetTable({
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={person.ngaySinh}
                         placeholder="dd/mm/yyyy"
                         onChange={(e) =>
                           updateCell(person.id, 'ngaySinh', e.target.value)
                         }
+                        onBlur={() => normalizeDateCell(person.id, 'ngaySinh')}
                         className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     </div>
@@ -516,11 +564,13 @@ export function SpreadsheetTable({
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={person.ngayCap}
                         placeholder="dd/mm/yyyy"
                         onChange={(e) =>
                           updateCell(person.id, 'ngayCap', e.target.value)
                         }
+                        onBlur={() => normalizeDateCell(person.id, 'ngayCap')}
                         className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     </div>
@@ -610,7 +660,7 @@ export function SpreadsheetTable({
               </thead>
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {filteredItems.map(({ person, originalIndex }) => {
-                  const rowIssues = issuesMap[person.id]
+                  const rowVal = validationMap[person.id]
                   const isFocused = focusedRowId === person.id
                   return (
                     <tr
@@ -618,9 +668,11 @@ export function SpreadsheetTable({
                       className={`transition-colors ${
                         isFocused
                           ? 'bg-indigo-50/40 dark:bg-indigo-500/10'
-                          : rowIssues
-                            ? 'bg-amber-50/40 dark:bg-amber-500/5'
-                            : 'bg-white hover:bg-slate-50/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/40'
+                          : rowVal?.hasError
+                            ? 'bg-rose-50/35 dark:bg-rose-500/5'
+                            : rowVal?.hasWarning
+                              ? 'bg-amber-50/35 dark:bg-amber-500/5'
+                              : 'bg-white hover:bg-slate-50/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/40'
                       }`}
                     >
                       <td className="border-r border-slate-200/80 px-2 py-0 text-center dark:border-slate-800">
@@ -634,21 +686,43 @@ export function SpreadsheetTable({
                       <td className="border-r border-slate-200/80 bg-slate-50/70 px-1.5 py-1.5 text-center font-mono text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500">
                         <div className="flex items-center justify-center gap-1">
                           <span>{originalIndex + 1}</span>
-                          {rowIssues && (
+                          {rowVal && (
                             <span
-                              title={rowIssues.join(' • ')}
-                              className="cursor-help text-amber-500"
+                              title={rowVal.issues
+                                .map(
+                                  (i) =>
+                                    `${i.severity === 'error' ? '[Lỗi]' : '[Cảnh báo]'} ${i.message}`
+                                )
+                                .join('\n')}
+                              className={`cursor-help ${
+                                rowVal.hasError
+                                  ? 'text-rose-500'
+                                  : 'text-amber-500'
+                              }`}
                             >
-                              <AlertTriangle className="h-3.5 w-3.5" />
+                              {rowVal.hasError ? (
+                                <AlertCircle className="h-3.5 w-3.5" />
+                              ) : (
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              )}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {COLUMNS.map((col, colIndex) => (
+                      {COLUMNS.map((col, colIndex) => {
+                        const cellIssue = rowVal?.fieldMap[col.key]
+                        const cellHighlight =
+                          cellIssue?.severity === 'error'
+                            ? 'bg-rose-100/60 ring-1 ring-inset ring-rose-400/70 dark:bg-rose-500/15 dark:ring-rose-500/50'
+                            : cellIssue?.severity === 'warning'
+                              ? 'bg-amber-100/50 ring-1 ring-inset ring-amber-400/60 dark:bg-amber-500/10 dark:ring-amber-500/40'
+                              : ''
+                        return (
                         <td
                           key={col.key}
-                          className="border-r border-slate-200/80 p-0 dark:border-slate-800"
+                          title={cellIssue?.message}
+                          className={`border-r border-slate-200/80 p-0 dark:border-slate-800 ${cellHighlight}`}
                         >
                           {col.key === 'danhXung' ? (
                             <select
@@ -657,7 +731,15 @@ export function SpreadsheetTable({
                               }}
                               value={person.danhXung}
                               onFocus={() => setFocusedRowId(person.id)}
-                              onBlur={() => setFocusedRowId(null)}
+                              onBlur={() => {
+                                setFocusedRowId(null)
+                                if (
+                                  col.key === 'ngaySinh' ||
+                                  col.key === 'ngayCap'
+                                ) {
+                                  normalizeDateCell(person.id, col.key)
+                                }
+                              }}
                               onKeyDown={(e) =>
                                 handleCellKeyDown(e, originalIndex, colIndex)
                               }
@@ -685,7 +767,15 @@ export function SpreadsheetTable({
                               value={person[col.key]}
                               placeholder={col.placeholder}
                               onFocus={() => setFocusedRowId(person.id)}
-                              onBlur={() => setFocusedRowId(null)}
+                              onBlur={() => {
+                                setFocusedRowId(null)
+                                if (
+                                  col.key === 'ngaySinh' ||
+                                  col.key === 'ngayCap'
+                                ) {
+                                  normalizeDateCell(person.id, col.key)
+                                }
+                              }}
                               onKeyDown={(e) =>
                                 handleCellKeyDown(e, originalIndex, colIndex)
                               }
@@ -703,7 +793,8 @@ export function SpreadsheetTable({
                             />
                           )}
                         </td>
-                      ))}
+                        )
+                      })}
 
                       <td className="px-2 py-1 text-right">
                         <div className="inline-flex items-center gap-0.5">

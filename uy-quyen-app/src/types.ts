@@ -23,6 +23,13 @@ export interface CommonConfig {
   tenCongTy: string
 }
 
+export interface ConfigProfile {
+  id: string
+  name: string
+  updatedAt: string
+  config: CommonConfig
+}
+
 export type PersonFieldKey = keyof PersonInfo
 
 export type ColumnMapping = Record<PersonFieldKey, string>
@@ -34,23 +41,25 @@ export interface ParsedExcelData {
   mapping: ColumnMapping
 }
 
-export const DEFAULT_COMMON_CONFIG: CommonConfig = {
-  ngayLap: '',
-  thangLap: '',
-  namLap: '',
-  benDuocUyQuyen: {
-    danhXung: '',
-    hoTen: '',
-    ngaySinh: '',
-    cccd: '',
-    ngayCap: '',
-    noiCap: '',
-    hoKhau: '',
-    dienThoai: '',
-  },
-  diaChiCongTrinh:
-    '',
-  tenCongTy: '',
+export function createEmptyCommonConfig(): CommonConfig {
+  const now = new Date()
+  return {
+    ngayLap: String(now.getDate()).padStart(2, '0'),
+    thangLap: String(now.getMonth() + 1).padStart(2, '0'),
+    namLap: String(now.getFullYear()),
+    benDuocUyQuyen: {
+      danhXung: 'Ông',
+      hoTen: '',
+      ngaySinh: '',
+      cccd: '',
+      ngayCap: '',
+      noiCap: '',
+      hoKhau: '',
+      dienThoai: '',
+    },
+    diaChiCongTrinh: '',
+    tenCongTy: '',
+  }
 }
 
 export const FIELD_DEFINITIONS: {
@@ -78,21 +87,21 @@ export const FIELD_DEFINITIONS: {
     key: 'ngaySinh',
     label: 'Ngày sinh',
     excelHeader: 'Ngày sinh',
-    placeholder: '18/02/1993',
+    placeholder: '01/01/1990',
     required: true,
   },
   {
     key: 'cccd',
     label: 'Số CCCD',
     excelHeader: 'Số CCCD',
-    placeholder: '068193013861',
+    placeholder: '001090000001',
     required: true,
   },
   {
     key: 'ngayCap',
     label: 'Ngày cấp',
     excelHeader: 'Ngày cấp',
-    placeholder: '07/08/2024',
+    placeholder: '01/01/2023',
     required: true,
   },
   {
@@ -106,14 +115,14 @@ export const FIELD_DEFINITIONS: {
     key: 'hoKhau',
     label: 'Hộ khẩu thường trú',
     excelHeader: 'Hộ khẩu thường trú',
-    placeholder: 'Xuân Thành, Đạ Pal, Đạ Tẻh, Lâm Đồng',
+    placeholder: 'Phường Bến Nghé, Quận 1, TP.HCM',
     required: true,
   },
   {
     key: 'dienThoai',
     label: 'Số điện thoại',
     excelHeader: 'Số điện thoại',
-    placeholder: '0907707407',
+    placeholder: '0900000001',
     required: true,
   },
 ]

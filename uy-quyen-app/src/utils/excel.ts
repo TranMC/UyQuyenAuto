@@ -6,6 +6,7 @@ import {
   ParsedExcelData,
   PersonFieldKey,
 } from '../types'
+import { normalizeDateString } from './date'
 
 function normalizeText(value: string): string {
   return value
@@ -29,7 +30,7 @@ function formatExcelDate(value: unknown): string {
       return `${dd}/${mm}/${yyyy}`
     }
   }
-  return String(value).trim()
+  return normalizeDateString(String(value))
 }
 
 function formatStringCell(value: unknown): string {
@@ -190,34 +191,24 @@ export function createSampleExcelBlob(): Blob {
   const headers = FIELD_DEFINITIONS.map((f) => f.excelHeader)
   const sampleRows = [
     [
-      'Bà',
-      'Nguyễn Thị Ngọc',
-      '18/02/1993',
-      '068193013861',
-      '07/08/2024',
+      'Ông',
+      'Nguyễn Văn A',
+      '01/01/1990',
+      '001090000001',
+      '01/01/2023',
       'Bộ Công an',
-      'Xuân Thành, Đạ Pal, Đạ Tẻh, Lâm Đồng',
-      '0907707407',
+      'Số 01 Đường Mẫu, Phường Bến Nghé, Quận 1, TP.HCM',
+      '0900000001',
     ],
     [
-      'Ông',
-      'Nguyễn Văn Thân',
-      '02/02/1970',
-      '052070007659',
-      '28/06/2021',
+      'Bà',
+      'Trần Thị B',
+      '15/05/1995',
+      '001195000002',
+      '10/06/2022',
       'Cục Cảnh sát QLHC & TTXH',
-      'Thôn Đại Hào, Cát Nhơn, Phù Cát, Bình Định',
-      '0379767222',
-    ],
-    [
-      'Ông',
-      'Nguyễn Xuân Hùng',
-      '01/01/1975',
-      '052075019523',
-      '26/08/2021',
-      'Cục Cảnh sát QLHC & TTXH',
-      'Thôn Chánh Mẫn, Cát Nhơn, Phù Cát, Bình Định',
-      '0869345311',
+      'Số 02 Đường Mẫu, Phường Tân Phong, Quận 7, TP.HCM',
+      '0900000002',
     ],
   ]
 
@@ -348,6 +339,8 @@ export function applyPastedGrid(
         next[targetRow][field] = normalizeDanhXung(rawVal)
       } else if (field === 'noiCap') {
         next[targetRow][field] = cleanNoiCap(rawVal)
+      } else if (field === 'ngaySinh' || field === 'ngayCap') {
+        next[targetRow][field] = normalizeDateString(rawVal)
       } else {
         next[targetRow][field] = rawVal
       }

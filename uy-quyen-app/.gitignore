@@ -157,3 +157,21 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 template.docx
+
+# Frontend dependencies & build outputs
+node_modules/
+dist/
+build/
+.vite/
+.svelte-kit/
+.next/
+.nuxt/
+.output/
+
+# Tauri / Rust build artifacts 
+src-tauri/target/
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db

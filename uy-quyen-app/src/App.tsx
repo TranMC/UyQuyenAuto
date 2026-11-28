@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { saveAs } from 'file-saver'
 import {
   AlertTriangle,
+  Bookmark,
   CheckCircle2,
   Download,
   FileArchive,
@@ -18,7 +18,8 @@ import {
   AuthorizerPerson,
   ColumnMapping,
   CommonConfig,
-  DEFAULT_COMMON_CONFIG,
+  ConfigProfile,
+  createEmptyCommonConfig,
   FIELD_DEFINITIONS,
   ParsedExcelData,
   PersonFieldKey,
@@ -31,28 +32,22 @@ import {
   validatePeople,
 } from './utils/excel'
 import { generateMergedDocx, generateZipOfDocx } from './utils/docxGenerator'
+import { saveBlobFile } from './utils/saveFile'
 import { CommonConfigModal } from './components/CommonConfigModal'
 import { DocumentPreviewModal } from './components/DocumentPreviewModal'
 import { SpreadsheetTable } from './components/SpreadsheetTable'
 
-const CONFIG_STORAGE_KEY = 'uy-quyen-common-config-v1'
+const PROFILES_STORAGE_KEY = 'uy-quyen-profiles-v2'
 const THEME_STORAGE_KEY = 'uy-quyen-theme'
 
-function loadSavedConfig(): CommonConfig {
+function loadSavedProfiles(): ConfigProfile[] {
   try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY)
-    if (!raw) return DEFAULT_COMMON_CONFIG
-    const parsed = JSON.parse(raw) as Partial<CommonConfig>
-    return {
-      ...DEFAULT_COMMON_CONFIG,
-      ...parsed,
-      benDuocUyQuyen: {
-        ...DEFAULT_COMMON_CONFIG.benDuocUyQuyen,
-        ...(parsed.benDuocUyQuyen ?? {}),
-      },
-    }
+    const raw = localStorage.getItem(PROFILES_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as ConfigProfile[]) : []
   } catch {
-    return DEFAULT_COMMON_CONFIG
+    return []
   }
 }
 
@@ -70,7 +65,9 @@ function getInitialTheme(): 'light' | 'dark' {
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
-  const [config, setConfig] = useState<CommonConfig>(loadSavedConfig)
+  const [profiles, setProfiles] = useState<ConfigProfile[]>(loadSavedProfiles)
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null)
+  const [config, setConfig] = useState<CommonConfig>(createEmptyCommonConfig)
   const [people, setPeople] = useState<AuthorizerPerson[]>([])
   const [excelData, setExcelData] = useState<ParsedExcelData | null>(null)
   const [showMapping, setShowMapping] = useState(false)
@@ -100,13 +97,14 @@ export default function App() {
     }
   }, [theme])
 
-  useEffect(() => {
+  const persistProfiles = (next: ConfigProfile[]) => {
+    setProfiles(next)
     try {
-      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config))
+      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(next))
     } catch {
       // ignore storage quota errors
     }
-  }, [config])
+  }
 
   const notify = (type: 'success' | 'error', message: string) => {
     setToast({ type, message })
@@ -131,6 +129,64 @@ export default function App() {
     () => people.filter((p) => p.selected),
     [people]
   )
+
+  const handleSelectProfile = (profileId: string | null) => {
+    setActiveProfileId(profileId)
+    if (!profileId) return
+    const found = profiles.find((p) => p.id === profileId)
+    if (found) {
+      setConfig({
+        ...found.config,
+        benDuocUyQuyen: { ...found.config.benDuocUyQuyen },
+      })
+      notify('success', `Đã chuyển sang Profile "${found.name}".`)
+    }
+  }
+
+  const handleSaveNewProfile = (name: string) => {
+    const newProfile: ConfigProfile = {
+      id: `profile-${Date.now()}`,
+      name,
+      updatedAt: new Date().toISOString(),
+      config: {
+        ...config,
+        benDuocUyQuyen: { ...config.benDuocUyQuyen },
+      },
+    }
+    persistProfiles([newProfile, ...profiles])
+    setActiveProfileId(newProfile.id)
+    notify('success', `Đã lưu Profile "${name}".`)
+  }
+
+  const handleUpdateProfile = (profileId: string) => {
+    const target = profiles.find((p) => p.id === profileId)
+    if (!target) return
+    const next = profiles.map((p) =>
+      p.id === profileId
+        ? {
+            ...p,
+            updatedAt: new Date().toISOString(),
+            config: {
+              ...config,
+              benDuocUyQuyen: { ...config.benDuocUyQuyen },
+            },
+          }
+        : p
+    )
+    persistProfiles(next)
+    notify('success', `Đã cập nhật Profile "${target.name}".`)
+  }
+
+  const handleDeleteProfile = (profileId: string) => {
+    const target = profiles.find((p) => p.id === profileId)
+    persistProfiles(profiles.filter((p) => p.id !== profileId))
+    if (activeProfileId === profileId) {
+      setActiveProfileId(null)
+    }
+    if (target) {
+      notify('success', `Đã xóa Profile "${target.name}".`)
+    }
+  }
 
   const handleFile = async (file: File) => {
     try {
@@ -167,34 +223,82 @@ export default function App() {
     setPeople(applyMappingToRows(excelData.rows, nextMapping))
   }
 
-  const handleDownloadSample = () => {
-    const blob = createSampleExcelBlob()
-    saveAs(blob, 'mau_danh_sach_uy_quyen.xlsx')
-    notify('success', 'Đã tải file Excel mẫu (mau_danh_sach_uy_quyen.xlsx).')
+  const handleDownloadSample = async () => {
+    try {
+      const blob = createSampleExcelBlob()
+      const saved = await saveBlobFile(
+        blob,
+        'mau_danh_sach_uy_quyen.xlsx',
+        'Excel Workbook',
+        ['xlsx']
+      )
+      if (saved) {
+        notify('success', 'Đã lưu file Excel mẫu (mau_danh_sach_uy_quyen.xlsx).')
+      }
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Không thể lưu file Excel mẫu.'
+      )
+    }
   }
 
-  const handleExportCurrentExcel = () => {
+  const handleExportCurrentExcel = async () => {
     if (people.length === 0) return
-    const blob = exportPeopleToExcelBlob(people)
-    saveAs(blob, `danh_sach_uy_quyen_${people.length}nguoi.xlsx`)
-    notify('success', `Đã lưu danh sách ${people.length} người ra file Excel.`)
+    try {
+      const blob = exportPeopleToExcelBlob(people)
+      const saved = await saveBlobFile(
+        blob,
+        `danh_sach_uy_quyen_${people.length}nguoi.xlsx`,
+        'Excel Workbook',
+        ['xlsx']
+      )
+      if (saved) {
+        notify('success', `Đã lưu danh sách ${people.length} người ra file Excel.`)
+      }
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Không thể lưu file Excel.'
+      )
+    }
+  }
+
+  const ensureReadyToExport = (): boolean => {
+    if (selectedPeople.length === 0) {
+      notify('error', 'Vui lòng chọn ít nhất 1 cá nhân để xuất file.')
+      return false
+    }
+    if (!config.benDuocUyQuyen.hoTen.trim()) {
+      setShowConfig(true)
+      notify(
+        'error',
+        'Vui lòng điền thông tin Bên Được Ủy Quyền (hoặc chọn Profile đã lưu) trước khi xuất.'
+      )
+      return false
+    }
+    return true
   }
 
   const handleExportMerged = async () => {
-    if (selectedPeople.length === 0) {
-      notify('error', 'Vui lòng chọn ít nhất 1 cá nhân để xuất file.')
-      return
-    }
+    if (!ensureReadyToExport()) return
     try {
       setIsExporting('merged')
       const tpl = await getTemplateBuffer()
       const blob = await generateMergedDocx(tpl, selectedPeople, config)
       const dateTag = `${config.ngayLap}-${config.thangLap}-${config.namLap}`
-      saveAs(blob, `Giay_Uy_Quyen_Gop_${selectedPeople.length}ban_${dateTag}.docx`)
-      notify(
-        'success',
-        `Đã xuất file Word gộp gồm ${selectedPeople.length} trang A4.`
+      const saved = await saveBlobFile(
+        blob,
+        `Giay_Uy_Quyen_Gop_${selectedPeople.length}ban_${dateTag}.docx`,
+        'Word Document',
+        ['docx']
       )
+      if (saved) {
+        notify(
+          'success',
+          `Đã xuất file Word gộp gồm ${selectedPeople.length} trang A4.`
+        )
+      }
     } catch (err) {
       notify(
         'error',
@@ -206,20 +310,24 @@ export default function App() {
   }
 
   const handleExportZip = async () => {
-    if (selectedPeople.length === 0) {
-      notify('error', 'Vui lòng chọn ít nhất 1 cá nhân để xuất file.')
-      return
-    }
+    if (!ensureReadyToExport()) return
     try {
       setIsExporting('zip')
       const tpl = await getTemplateBuffer()
       const blob = await generateZipOfDocx(tpl, selectedPeople, config)
       const dateTag = `${config.ngayLap}-${config.thangLap}-${config.namLap}`
-      saveAs(blob, `Giay_Uy_Quyen_Tach_${selectedPeople.length}file_${dateTag}.zip`)
-      notify(
-        'success',
-        `Đã xuất gói ZIP gồm ${selectedPeople.length} file Word riêng.`
+      const saved = await saveBlobFile(
+        blob,
+        `Giay_Uy_Quyen_Tach_${selectedPeople.length}file_${dateTag}.zip`,
+        'ZIP Archive',
+        ['zip']
       )
+      if (saved) {
+        notify(
+          'success',
+          `Đã xuất gói ZIP gồm ${selectedPeople.length} file Word riêng.`
+        )
+      }
     } catch (err) {
       notify(
         'error',
@@ -270,13 +378,12 @@ export default function App() {
                 </span>
               </div>
               <p className="hidden truncate text-xs text-slate-500 sm:block dark:text-slate-400">
-                Nhập Excel hoặc chỉnh trực tiếp như bảng tính · Giữ chuẩn mẫu A4
+                Nhập Excel hoặc chỉnh trực tiếp như bảng tính · Không lưu dữ liệu cá nhân sẵn
               </p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Nút Dark / Light mode */}
             <button
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-slate-800"
@@ -299,7 +406,6 @@ export default function App() {
               <span className="hidden sm:inline">Thông tin chung</span>
             </button>
 
-            {/* Nút xuất trên desktop/tablet */}
             <button
               onClick={handleExportMerged}
               disabled={selectedPeople.length === 0 || isExporting !== null}
@@ -328,7 +434,6 @@ export default function App() {
       <main className="mx-auto max-w-7xl space-y-4 px-4 pt-5 sm:space-y-5 sm:px-6 sm:pt-6">
         {/* Khu vực tải Excel mẫu & Upload */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Card tải file mẫu */}
           <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-xs backdrop-blur-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900/90">
             <div>
               <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -343,7 +448,7 @@ export default function App() {
               </p>
             </div>
             <button
-              onClick={handleDownloadSample}
+              onClick={() => void handleDownloadSample()}
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
             >
               <Download className="h-4 w-4" />
@@ -351,7 +456,6 @@ export default function App() {
             </button>
           </div>
 
-          {/* Card upload Excel */}
           <div
             onDragOver={(e) => {
               e.preventDefault()
@@ -396,27 +500,62 @@ export default function App() {
           </div>
         </div>
 
-        {/* Tóm tắt thông tin chung */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white/95 px-4 py-3 text-xs text-slate-600 shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-            <span>
-              <strong className="text-slate-800 dark:text-slate-100">Ngày lập:</strong>{' '}
-              {config.ngayLap}/{config.thangLap}/{config.namLap}
-            </span>
-            <span>
-              <strong className="text-slate-800 dark:text-slate-100">Bên được ủy quyền:</strong>{' '}
-              {config.benDuocUyQuyen.danhXung} {config.benDuocUyQuyen.hoTen}
-            </span>
-            <span className="max-w-md truncate">
-              <strong className="text-slate-800 dark:text-slate-100">Đối tác:</strong>{' '}
-              {config.tenCongTy}
-            </span>
+        {/* Thanh Profile chuyển đổi nhanh & tóm tắt thông tin chung */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/95 px-4 py-3 text-xs text-slate-600 shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Bookmark className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <select
+                value={activeProfileId ?? ''}
+                onChange={(e) =>
+                  handleSelectProfile(e.target.value ? e.target.value : null)
+                }
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="">
+                  {profiles.length > 0
+                    ? `Chọn nhanh Profile (${profiles.length})`
+                    : 'Chưa có Profile đã lưu'}
+                </option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <span className="hidden h-4 w-px bg-slate-200 sm:inline-block dark:bg-slate-700" />
+
+            {config.benDuocUyQuyen.hoTen.trim() ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Ngày lập:</strong>{' '}
+                  {config.ngayLap}/{config.thangLap}/{config.namLap}
+                </span>
+                <span>
+                  <strong className="text-slate-800 dark:text-slate-100">Bên được ủy quyền:</strong>{' '}
+                  {config.benDuocUyQuyen.danhXung} {config.benDuocUyQuyen.hoTen}
+                </span>
+                {config.tenCongTy.trim() && (
+                  <span className="max-w-xs truncate">
+                    <strong className="text-slate-800 dark:text-slate-100">Đối tác:</strong>{' '}
+                    {config.tenCongTy}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-amber-600 dark:text-amber-400">
+                Chưa điền thông tin Bên Được Ủy Quyền — bấm &ldquo;Điền / Lưu Profile&rdquo; để nhập.
+              </span>
+            )}
           </div>
+
           <button
             onClick={() => setShowConfig(true)}
             className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
           >
-            Chỉnh sửa →
+            Điền / Lưu Profile →
           </button>
         </div>
 
@@ -470,7 +609,7 @@ export default function App() {
           issuesMap={issuesMap}
           onChangePeople={setPeople}
           onPreview={(idx) => setPreviewIndex(idx)}
-          onExportExcel={handleExportCurrentExcel}
+          onExportExcel={() => void handleExportCurrentExcel()}
           onNotify={notify}
         />
       </main>
@@ -504,7 +643,13 @@ export default function App() {
       <CommonConfigModal
         open={showConfig}
         config={config}
+        profiles={profiles}
+        activeProfileId={activeProfileId}
         onChange={setConfig}
+        onSelectProfile={handleSelectProfile}
+        onSaveNewProfile={handleSaveNewProfile}
+        onUpdateProfile={handleUpdateProfile}
+        onDeleteProfile={handleDeleteProfile}
         onClose={() => setShowConfig(false)}
       />
 

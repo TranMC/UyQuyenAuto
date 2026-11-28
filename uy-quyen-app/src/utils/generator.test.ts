@@ -12,27 +12,59 @@ import {
   validatePeople,
 } from './excel'
 import { generateMergedDocx, generateZipOfDocx } from './docxGenerator'
-import { DEFAULT_COMMON_CONFIG } from '../types'
+import { formatDateWhileTyping, normalizeDateString } from './date'
+import { CommonConfig } from '../types'
+
+const TEST_CONFIG: CommonConfig = {
+  ngayLap: '20',
+  thangLap: '11',
+  namLap: '2026',
+  benDuocUyQuyen: {
+    danhXung: 'Ông',
+    hoTen: 'Lê Văn Đại Diện',
+    ngaySinh: '10/10/1985',
+    cccd: '001085000999',
+    ngayCap: '01/05/2023',
+    noiCap: 'Bộ Công an',
+    hoKhau: 'Quận 1, TP.HCM',
+    dienThoai: '0909000999',
+  },
+  diaChiCongTrinh: 'Căn hộ mẫu A1, Quận 7, TP.HCM',
+  tenCongTy: 'Công ty Cổ phần Mẫu ABC',
+}
 
 describe('Excel & Docx Generator', () => {
+  it('template.docx sạch hoàn toàn, không chứa dữ liệu cá nhân', async () => {
+    const tplPath = resolve(process.cwd(), 'public/template.docx')
+    const nodeBuf = readFileSync(tplPath)
+    const zip = await JSZip.loadAsync(nodeBuf)
+    const docXml = await zip.file('word/document.xml')!.async('string')
+    const coreXml = await zip.file('docProps/core.xml')!.async('string')
+
+    expect(docXml).not.toContain('Nguyễn Thị Ngọc')
+    expect(docXml).not.toContain('Trịnh Xuân Trường')
+    expect(coreXml).not.toContain('Nguyen Tony')
+    expect(coreXml).not.toContain('Thanh Thanh')
+  })
+
   it('tạo file Excel mẫu và đọc ngược lại chính xác không mất số 0 đầu', async () => {
     const blob = createSampleExcelBlob()
     const buffer = await blob.arrayBuffer()
     const parsed = parseExcelBuffer(buffer, 'mau_danh_sach_uy_quyen.xlsx')
 
-    expect(parsed.rows.length).toBe(3)
+    expect(parsed.rows.length).toBe(2)
     const people = applyMappingToRows(parsed.rows, parsed.mapping)
 
-    expect(people[0].danhXung).toBe('Bà')
-    expect(people[0].hoTen).toBe('Nguyễn Thị Ngọc')
-    expect(people[0].cccd).toBe('068193013861')
-    expect(people[0].dienThoai).toBe('0907707407')
+    expect(people[0].danhXung).toBe('Ông')
+    expect(people[0].hoTen).toBe('Nguyễn Văn A')
+    expect(people[0].cccd).toBe('001090000001')
+    expect(people[0].dienThoai).toBe('0900000001')
 
     const issues = validatePeople(people)
     expect(Object.keys(issues).length).toBe(0)
   })
 
-  it('xuất file Word gộp (.docx) và gói .ZIP hợp lệ từ template.docx gốc', async () => {
+  it('xuất file Word gộp (.docx) và gói .ZIP hợp lệ từ template.docx sạch', async () => {
     const tplPath = resolve(process.cwd(), 'public/template.docx')
     const nodeBuf = readFileSync(tplPath)
     const templateBuffer = nodeBuf.buffer.slice(
@@ -47,36 +79,31 @@ describe('Excel & Docx Generator', () => {
     )
     const people = applyMappingToRows(parsed.rows, parsed.mapping)
 
-    // 1. Kiểm tra file Word gộp
     const mergedBlob = await generateMergedDocx(
       templateBuffer,
       people,
-      DEFAULT_COMMON_CONFIG
+      TEST_CONFIG
     )
     const mergedZip = await JSZip.loadAsync(await mergedBlob.arrayBuffer())
     const docXml = await mergedZip.file('word/document.xml')!.async('string')
 
-    expect(docXml).toContain('Nguyễn Thị Ngọc')
-    expect(docXml).toContain('Nguyễn Văn Thân')
-    expect(docXml).toContain('Nguyễn Xuân Hùng')
-    // Không còn lỗi lặp "Ông Ông"
+    expect(docXml).toContain('Nguyễn Văn A')
+    expect(docXml).toContain('Trần Thị B')
+    expect(docXml).toContain('Lê Văn Đại Diện')
     expect(docXml).not.toContain('Ông Ông')
-    // Có đúng 2 page break cho 3 bản
     const breakMatches = docXml.match(/<w:br w:type="page"\/>/g) ?? []
-    expect(breakMatches.length).toBe(2)
+    expect(breakMatches.length).toBe(1)
 
-    // 2. Kiểm tra gói ZIP tách từng file
     const zipBlob = await generateZipOfDocx(
       templateBuffer,
       people,
-      DEFAULT_COMMON_CONFIG
+      TEST_CONFIG
     )
     const outerZip = await JSZip.loadAsync(await zipBlob.arrayBuffer())
     const fileNames = Object.keys(outerZip.files)
     expect(fileNames).toEqual([
-      '01_UyQuyen_Nguyen_Thi_Ngoc.docx',
-      '02_UyQuyen_Nguyen_Van_Than.docx',
-      '03_UyQuyen_Nguyen_Xuan_Hung.docx',
+      '01_UyQuyen_Nguyen_Van_A.docx',
+      '02_UyQuyen_Tran_Thi_B.docx',
     ])
 
     const singleDocZip = await JSZip.loadAsync(
@@ -85,8 +112,8 @@ describe('Excel & Docx Generator', () => {
     const singleXml = await singleDocZip
       .file('word/document.xml')!
       .async('string')
-    expect(singleXml).toContain('Nguyễn Văn Thân')
-    expect(singleXml).not.toContain('Nguyễn Thị Ngọc')
+    expect(singleXml).toContain('Trần Thị B')
+    expect(singleXml).not.toContain('Nguyễn Văn A')
   })
 
   it('hỗ trợ dán nhiều dòng từ Excel (Ctrl+V) và lưu ngược ra file Excel', async () => {
@@ -120,5 +147,19 @@ describe('Excel & Docx Generator', () => {
       'export.xlsx'
     )
     expect(reParsed.rows.length).toBe(2)
+  })
+
+  it('tự động nhận diện và chuẩn hóa các định dạng ngày về dd/mm/yyyy', () => {
+    expect(normalizeDateString('18021993')).toBe('18/02/1993')
+    expect(normalizeDateString('180293')).toBe('18/02/1993')
+    expect(normalizeDateString('7/8/24')).toBe('07/08/2024')
+    expect(normalizeDateString('18-2-1993')).toBe('18/02/1993')
+    expect(normalizeDateString('1993-02-18')).toBe('18/02/1993')
+    expect(normalizeDateString('7.8.2024')).toBe('07/08/2024')
+    expect(formatDateWhileTyping('18', '1')).toBe('18/')
+    expect(formatDateWhileTyping('18/02', '18/0')).toBe('18/02/')
+    expect(formatDateWhileTyping('18021993', '')).toBe('18/02/1993')
+    // Không cản trở khi bấm Backspace
+    expect(formatDateWhileTyping('18', '18/')).toBe('18')
   })
 })
