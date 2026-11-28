@@ -9,7 +9,6 @@ import {
   FileText,
   Moon,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Upload,
@@ -29,25 +28,46 @@ import {
   createSampleExcelBlob,
   exportPeopleToExcelBlob,
   parseExcelBuffer,
-  validatePeople,
 } from './utils/excel'
+import { validateCommonConfig, validatePeopleDetailed } from './utils/validation'
 import { generateMergedDocx, generateZipOfDocx } from './utils/docxGenerator'
 import { saveBlobFile } from './utils/saveFile'
+import {
+  createProfilesExportBlob,
+  loadLocalStorageProfileStore,
+  loadProfileStore,
+  parseImportedProfilesJson,
+  saveProfileStore,
+} from './utils/profileStorage'
 import { CommonConfigModal } from './components/CommonConfigModal'
 import { DocumentPreviewModal } from './components/DocumentPreviewModal'
 import { SpreadsheetTable } from './components/SpreadsheetTable'
 
-const PROFILES_STORAGE_KEY = 'uy-quyen-profiles-v2'
 const THEME_STORAGE_KEY = 'uy-quyen-theme'
 
-function loadSavedProfiles(): ConfigProfile[] {
-  try {
-    const raw = localStorage.getItem(PROFILES_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as ConfigProfile[]) : []
-  } catch {
-    return []
+function loadInitialProfileState(): {
+  profiles: ConfigProfile[]
+  activeProfileId: string | null
+  config: CommonConfig
+} {
+  const { profiles, activeProfileId } = loadLocalStorageProfileStore()
+  if (activeProfileId) {
+    const matched = profiles.find((p) => p.id === activeProfileId)
+    if (matched) {
+      return {
+        profiles,
+        activeProfileId: matched.id,
+        config: {
+          ...matched.config,
+          benDuocUyQuyen: { ...matched.config.benDuocUyQuyen },
+        },
+      }
+    }
+  }
+  return {
+    profiles,
+    activeProfileId: null,
+    config: createEmptyCommonConfig(),
   }
 }
 
@@ -64,11 +84,15 @@ function getInitialTheme(): 'light' | 'dark' {
 }
 
 export default function App() {
+  const [initialState] = useState(loadInitialProfileState)
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme)
-  const [profiles, setProfiles] = useState<ConfigProfile[]>(loadSavedProfiles)
-  const [activeProfileId, setActiveProfileId] = useState<string | null>(null)
-  const [config, setConfig] = useState<CommonConfig>(createEmptyCommonConfig)
+  const [profiles, setProfiles] = useState<ConfigProfile[]>(initialState.profiles)
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(
+    initialState.activeProfileId
+  )
+  const [config, setConfig] = useState<CommonConfig>(initialState.config)
   const [people, setPeople] = useState<AuthorizerPerson[]>([])
+  const [showEmptyErrors, setShowEmptyErrors] = useState(false)
   const [excelData, setExcelData] = useState<ParsedExcelData | null>(null)
   const [showMapping, setShowMapping] = useState(false)
   const [showConfig, setShowConfig] = useState(false)
@@ -97,14 +121,47 @@ export default function App() {
     }
   }, [theme])
 
-  const persistProfiles = (next: ConfigProfile[]) => {
-    setProfiles(next)
-    try {
-      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      // ignore storage quota errors
+  useEffect(() => {
+    let cancelled = false
+    void loadProfileStore().then((store) => {
+      if (cancelled) return
+      setProfiles(store.profiles)
+      setActiveProfileId(store.activeProfileId)
+      if (store.activeProfileId) {
+        const matched = store.profiles.find(
+          (p) => p.id === store.activeProfileId
+        )
+        if (matched) {
+          setConfig({
+            ...matched.config,
+            benDuocUyQuyen: { ...matched.config.benDuocUyQuyen },
+          })
+        }
+      }
+    })
+    return () => {
+      cancelled = true
     }
+  }, [])
+
+  const persistStore = (
+    nextProfiles: ConfigProfile[],
+    nextActiveId: string | null
+  ) => {
+    setProfiles(nextProfiles)
+    setActiveProfileId(nextActiveId)
+    void saveProfileStore({
+      profiles: nextProfiles,
+      activeProfileId: nextActiveId,
+    })
   }
+
+  const isProfileModified = useMemo(() => {
+    if (!activeProfileId) return false
+    const active = profiles.find((p) => p.id === activeProfileId)
+    if (!active) return false
+    return JSON.stringify(active.config) !== JSON.stringify(config)
+  }, [activeProfileId, profiles, config])
 
   const notify = (type: 'success' | 'error', message: string) => {
     setToast({ type, message })
@@ -124,14 +181,14 @@ export default function App() {
     return buf
   }
 
-  const issuesMap = useMemo(() => validatePeople(people), [people])
+  const validationMap = useMemo(() => validatePeopleDetailed(people), [people])
   const selectedPeople = useMemo(
     () => people.filter((p) => p.selected),
     [people]
   )
 
   const handleSelectProfile = (profileId: string | null) => {
-    setActiveProfileId(profileId)
+    persistStore(profiles, profileId)
     if (!profileId) return
     const found = profiles.find((p) => p.id === profileId)
     if (found) {
@@ -153,9 +210,8 @@ export default function App() {
         benDuocUyQuyen: { ...config.benDuocUyQuyen },
       },
     }
-    persistProfiles([newProfile, ...profiles])
-    setActiveProfileId(newProfile.id)
-    notify('success', `Đã lưu Profile "${name}".`)
+    persistStore([newProfile, ...profiles], newProfile.id)
+    notify('success', `Đã lưu Profile "${name}" (profiles.json).`)
   }
 
   const handleUpdateProfile = (profileId: string) => {
@@ -173,18 +229,67 @@ export default function App() {
           }
         : p
     )
-    persistProfiles(next)
+    persistStore(next, activeProfileId)
     notify('success', `Đã cập nhật Profile "${target.name}".`)
   }
 
   const handleDeleteProfile = (profileId: string) => {
     const target = profiles.find((p) => p.id === profileId)
-    persistProfiles(profiles.filter((p) => p.id !== profileId))
-    if (activeProfileId === profileId) {
-      setActiveProfileId(null)
-    }
+    const nextProfiles = profiles.filter((p) => p.id !== profileId)
+    const nextActiveId = activeProfileId === profileId ? null : activeProfileId
+    persistStore(nextProfiles, nextActiveId)
     if (target) {
       notify('success', `Đã xóa Profile "${target.name}".`)
+    }
+  }
+
+  const handleImportProfilesFile = async (file: File) => {
+    try {
+      const text = await file.text()
+      const imported = parseImportedProfilesJson(text)
+      const existingIds = new Set(profiles.map((p) => p.id))
+      const mergedImported = imported.map((p, idx) =>
+        existingIds.has(p.id)
+          ? { ...p, id: `${p.id}-imp-${Date.now()}-${idx}` }
+          : p
+      )
+      const nextProfiles = [...mergedImported, ...profiles]
+      const firstImported = mergedImported[0]
+      persistStore(nextProfiles, firstImported.id)
+      setConfig({
+        ...firstImported.config,
+        benDuocUyQuyen: { ...firstImported.config.benDuocUyQuyen },
+      })
+      notify(
+        'success',
+        `Đã import ${mergedImported.length} Profile và lưu vào profiles.json.`
+      )
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Không thể import file Profile.'
+      )
+    }
+  }
+
+  const handleExportProfiles = async () => {
+    if (profiles.length === 0) return
+    try {
+      const blob = createProfilesExportBlob({ profiles, activeProfileId })
+      const saved = await saveBlobFile(
+        blob,
+        'profiles.json',
+        'JSON Profile',
+        ['json']
+      )
+      if (saved) {
+        notify('success', `Đã xuất ${profiles.length} Profile ra file JSON.`)
+      }
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Không thể xuất file Profile.'
+      )
     }
   }
 
@@ -269,11 +374,26 @@ export default function App() {
       notify('error', 'Vui lòng chọn ít nhất 1 cá nhân để xuất file.')
       return false
     }
-    if (!config.benDuocUyQuyen.hoTen.trim()) {
+    const cfgIssues = validateCommonConfig(config)
+    const cfgError = Object.values(cfgIssues).find(
+      (i) => i?.severity === 'error'
+    )
+    if (cfgError) {
       setShowConfig(true)
+      notify('error', `Thông tin chung: ${cfgError.message}.`)
+      return false
+    }
+    const invalidRows = selectedPeople.filter(
+      (p) => validationMap[p.id]?.hasError
+    )
+    if (invalidRows.length > 0) {
+      setShowEmptyErrors(true)
+      const firstErr = validationMap[invalidRows[0].id]?.issues.find(
+        (i) => i.severity === 'error'
+      )
       notify(
         'error',
-        'Vui lòng điền thông tin Bên Được Ủy Quyền (hoặc chọn Profile đã lưu) trước khi xuất.'
+        `Có ${invalidRows.length} dòng đang lỗi định dạng (VD: ${firstErr?.message ?? 'dữ liệu chưa hợp lệ'}). Vui lòng sửa các ô tô đỏ trước khi xuất.`
       )
       return false
     }
@@ -372,10 +492,6 @@ export default function App() {
                 <h1 className="truncate text-sm font-bold text-slate-900 sm:text-lg dark:text-white">
                   Tạo Giấy Ủy Quyền hàng loạt
                 </h1>
-                <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 lg:inline-flex dark:bg-emerald-500/15 dark:text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" />
-                  100% cục bộ
-                </span>
               </div>
               <p className="hidden truncate text-xs text-slate-500 sm:block dark:text-slate-400">
                 Nhập Excel hoặc chỉnh trực tiếp như bảng tính · Không lưu dữ liệu cá nhân sẵn
@@ -551,12 +667,22 @@ export default function App() {
             )}
           </div>
 
-          <button
-            onClick={() => setShowConfig(true)}
-            className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
-          >
-            Điền / Lưu Profile →
-          </button>
+          <div className="flex items-center gap-3">
+            {isProfileModified && activeProfileId && (
+              <button
+                onClick={() => handleUpdateProfile(activeProfileId)}
+                className="rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
+              >
+                Lưu thay đổi vào Profile
+              </button>
+            )}
+            <button
+              onClick={() => setShowConfig(true)}
+              className="font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+            >
+              Điền / Lưu Profile →
+            </button>
+          </div>
         </div>
 
         {/* Panel ghép cột Excel */}
@@ -606,7 +732,8 @@ export default function App() {
         {/* Bảng chỉnh sửa kiểu Excel + Responsive Mobile */}
         <SpreadsheetTable
           people={people}
-          issuesMap={issuesMap}
+          validationMap={validationMap}
+          showEmptyErrors={showEmptyErrors}
           onChangePeople={setPeople}
           onPreview={(idx) => setPreviewIndex(idx)}
           onExportExcel={() => void handleExportCurrentExcel()}
@@ -650,6 +777,8 @@ export default function App() {
         onSaveNewProfile={handleSaveNewProfile}
         onUpdateProfile={handleUpdateProfile}
         onDeleteProfile={handleDeleteProfile}
+        onImportProfilesFile={(file) => void handleImportProfilesFile(file)}
+        onExportProfiles={() => void handleExportProfiles()}
         onClose={() => setShowConfig(false)}
       />
 

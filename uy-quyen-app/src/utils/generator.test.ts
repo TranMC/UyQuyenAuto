@@ -13,6 +13,8 @@ import {
 } from './excel'
 import { generateMergedDocx, generateZipOfDocx } from './docxGenerator'
 import { formatDateWhileTyping, normalizeDateString } from './date'
+import { validateCccdField, validateDateField, validatePeopleDetailed } from './validation'
+import { parseImportedProfilesJson } from './profileStorage'
 import { CommonConfig } from '../types'
 
 const TEST_CONFIG: CommonConfig = {
@@ -161,5 +163,58 @@ describe('Excel & Docx Generator', () => {
     expect(formatDateWhileTyping('18021993', '')).toBe('18/02/1993')
     // Không cản trở khi bấm Backspace
     expect(formatDateWhileTyping('18', '18/')).toBe('18')
+  })
+
+  it('xác minh chặt DD/MM/YYYY (error) và cảnh báo mềm CCCD chưa đủ 12 số (warning)', () => {
+    // Ngày hợp lệ
+    expect(validateDateField('07/08/2024', 'Ngày cấp', 'ngayCap')).toBeNull()
+    // Thiếu số 0 ở ngày/tháng -> error
+    expect(validateDateField('7/8/2024', 'Ngày cấp', 'ngayCap')?.severity).toBe('error')
+    // Ngày không tồn tại trên lịch (31/02) -> error
+    expect(validateDateField('31/02/2024', 'Ngày sinh', 'ngaySinh')?.severity).toBe('error')
+
+    // CCCD đủ 12 số -> hợp lệ
+    expect(validateCccdField('001090000001')).toBeNull()
+    // CCCD thiếu 12 số -> chỉ warning (không chặn xuất)
+    expect(validateCccdField('001090001')?.severity).toBe('warning')
+    // CCCD chứa chữ cái -> error
+    expect(validateCccdField('00109000000A')?.severity).toBe('error')
+
+    // Kiểm tra validatePeopleDetailed: dòng CCCD 9 số chỉ có hasWarning=true, hasError=false
+    const res = validatePeopleDetailed([
+      {
+        id: 'p1',
+        selected: true,
+        danhXung: 'Ông',
+        hoTen: 'Nguyễn Văn A',
+        ngaySinh: '01/01/1990',
+        cccd: '123456789',
+        ngayCap: '01/01/2020',
+        noiCap: 'Bộ Công an',
+        hoKhau: 'Quận 1, TP.HCM',
+        dienThoai: '0900000001',
+      },
+    ])
+    expect(res['p1']?.hasError).toBe(false)
+    expect(res['p1']?.hasWarning).toBe(true)
+  })
+
+  it('import Profile từ các định dạng JSON khác nhau', () => {
+    // 1. Dạng file profiles.json chuẩn
+    const multiJson = JSON.stringify({
+      version: 1,
+      activeProfileId: 'p1',
+      profiles: [{ id: 'p1', name: 'Công trình A', config: TEST_CONFIG }],
+    })
+    const parsedMulti = parseImportedProfilesJson(multiJson)
+    expect(parsedMulti.length).toBe(1)
+    expect(parsedMulti[0].name).toBe('Công trình A')
+    expect(parsedMulti[0].config.benDuocUyQuyen.hoTen).toBe('Lê Văn Đại Diện')
+
+    // 2. Dạng 1 object CommonConfig đơn lẻ
+    const singleJson = JSON.stringify(TEST_CONFIG)
+    const parsedSingle = parseImportedProfilesJson(singleJson)
+    expect(parsedSingle.length).toBe(1)
+    expect(parsedSingle[0].config.tenCongTy).toBe('Công ty Cổ phần Mẫu ABC')
   })
 })

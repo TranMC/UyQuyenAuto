@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
   Bookmark,
+  Download,
   Eraser,
   FolderPlus,
   Save,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import {
@@ -27,6 +29,8 @@ interface CommonConfigModalProps {
   onSaveNewProfile: (name: string) => void
   onUpdateProfile: (profileId: string) => void
   onDeleteProfile: (profileId: string) => void
+  onImportProfilesFile: (file: File) => void
+  onExportProfiles: () => void
   onClose: () => void
 }
 
@@ -43,13 +47,46 @@ export function CommonConfigModal({
   onSaveNewProfile,
   onUpdateProfile,
   onDeleteProfile,
+  onImportProfilesFile,
+  onExportProfiles,
   onClose,
 }: CommonConfigModalProps) {
   const [newProfileName, setNewProfileName] = useState('')
   const [showSaveInput, setShowSaveInput] = useState(false)
   const [ngayLapInput, setNgayLapInput] = useState<string | null>(null)
+  const importInputRef = useRef<HTMLInputElement>(null)
+
+  const configIssues = useMemo(() => validateCommonConfig(config), [config])
 
   if (!open) return null
+
+  const renderIssue = (issue?: FieldValidationIssue) => {
+    if (!issue) return null
+    const isErr = issue.severity === 'error'
+    return (
+      <p
+        className={`mt-1 flex items-center gap-1 text-[11px] font-medium ${
+          isErr
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-amber-600 dark:text-amber-400'
+        }`}
+      >
+        {isErr ? (
+          <AlertCircle className="h-3 w-3 shrink-0" />
+        ) : (
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+        )}
+        <span>{issue.message}</span>
+      </p>
+    )
+  }
+
+  const inputClassFor = (issue?: FieldValidationIssue) => {
+    if (!issue) return INPUT_CLASS
+    return issue.severity === 'error'
+      ? `${INPUT_CLASS} border-rose-400 focus:border-rose-500 dark:border-rose-500/70`
+      : `${INPUT_CLASS} border-amber-400 focus:border-amber-500 dark:border-amber-500/70`
+  }
 
   const displayedNgayLap =
     ngayLapInput ??
@@ -181,8 +218,37 @@ export function CommonConfigModal({
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500/40 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
-                  Lưu thành Profile mới
+                  Lưu mới
                 </button>
+                <button
+                  onClick={() => importInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  title="Nhập Profile từ file .json bên ngoài"
+                >
+                  <Upload className="h-3 w-3" />
+                  Import
+                </button>
+                {profiles.length > 0 && (
+                  <button
+                    onClick={onExportProfiles}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    title="Xuất danh sách Profile ra file .json"
+                  >
+                    <Download className="h-3 w-3" />
+                    Export
+                  </button>
+                )}
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) onImportProfilesFile(file)
+                    e.target.value = ''
+                  }}
+                />
               </div>
             </div>
 
@@ -245,8 +311,9 @@ export function CommonConfigModal({
                 placeholder="18/11/2026"
                 onChange={(e) => handleNgayLapChange(e.target.value)}
                 onBlur={handleNgayLapBlur}
-                className={INPUT_CLASS}
+                className={inputClassFor(configIssues.ngayLap)}
               />
+              {renderIssue(configIssues.ngayLap)}
             </div>
           </section>
 
@@ -278,8 +345,9 @@ export function CommonConfigModal({
                     value={config.benDuocUyQuyen.hoTen}
                     placeholder="Nguyễn Văn B"
                     onChange={(e) => updateReceiver('hoTen', e.target.value)}
-                    className={INPUT_CLASS}
+                    className={inputClassFor(configIssues.hoTen)}
                   />
+                  {renderIssue(configIssues.hoTen)}
                 </div>
               </div>
 
@@ -294,8 +362,9 @@ export function CommonConfigModal({
                   placeholder="dd/mm/yyyy"
                   onChange={(e) => updateReceiver('ngaySinh', e.target.value)}
                   onBlur={() => normalizeReceiverDate('ngaySinh')}
-                  className={INPUT_CLASS}
+                  className={inputClassFor(configIssues.ngaySinh)}
                 />
+                {renderIssue(configIssues.ngaySinh)}
               </div>
 
               <div>
@@ -307,8 +376,9 @@ export function CommonConfigModal({
                   value={config.benDuocUyQuyen.cccd}
                   placeholder="12 chữ số"
                   onChange={(e) => updateReceiver('cccd', e.target.value)}
-                  className={INPUT_CLASS}
+                  className={inputClassFor(configIssues.cccd)}
                 />
+                {renderIssue(configIssues.cccd)}
               </div>
 
               <div>
@@ -322,8 +392,9 @@ export function CommonConfigModal({
                   placeholder="dd/mm/yyyy"
                   onChange={(e) => updateReceiver('ngayCap', e.target.value)}
                   onBlur={() => normalizeReceiverDate('ngayCap')}
-                  className={INPUT_CLASS}
+                  className={inputClassFor(configIssues.ngayCap)}
                 />
+                {renderIssue(configIssues.ngayCap)}
               </div>
 
               <div>
@@ -348,8 +419,9 @@ export function CommonConfigModal({
                   value={config.benDuocUyQuyen.dienThoai}
                   placeholder="09xxxxxxxx"
                   onChange={(e) => updateReceiver('dienThoai', e.target.value)}
-                  className={INPUT_CLASS}
+                  className={inputClassFor(configIssues.dienThoai)}
                 />
+                {renderIssue(configIssues.dienThoai)}
               </div>
 
               <div className="sm:col-span-2">

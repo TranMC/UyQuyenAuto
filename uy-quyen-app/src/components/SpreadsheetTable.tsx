@@ -29,57 +29,57 @@ const COLUMNS: {
     letter: 'A',
     label: 'Xưng hô',
     placeholder: 'Ông/Bà',
-    widthClass: 'w-24',
+    widthClass: 'w-24 min-w-[92px]',
   },
   {
     key: 'hoTen',
     letter: 'B',
     label: 'Họ và tên',
     placeholder: 'Nguyễn Văn A',
-    widthClass: 'min-w-[175px]',
+    widthClass: 'min-w-[165px]',
   },
   {
     key: 'ngaySinh',
     letter: 'C',
     label: 'Ngày sinh',
-    placeholder: 'dd/mm/yyyy',
-    widthClass: 'min-w-[115px]',
+    placeholder: 'DD/MM/YYYY',
+    widthClass: 'w-32 min-w-[118px]',
   },
   {
     key: 'cccd',
     letter: 'D',
     label: 'Số CCCD',
-    placeholder: '068193013861',
-    widthClass: 'min-w-[135px]',
+    placeholder: '001090000001',
+    widthClass: 'w-36 min-w-[136px]',
     mono: true,
   },
   {
     key: 'ngayCap',
     letter: 'E',
     label: 'Ngày cấp',
-    placeholder: 'dd/mm/yyyy',
-    widthClass: 'min-w-[115px]',
+    placeholder: 'DD/MM/YYYY',
+    widthClass: 'w-32 min-w-[118px]',
   },
   {
     key: 'noiCap',
     letter: 'F',
     label: 'Nơi cấp',
     placeholder: 'Bộ Công an',
-    widthClass: 'min-w-[185px]',
+    widthClass: 'min-w-[165px]',
   },
   {
     key: 'hoKhau',
     letter: 'G',
     label: 'Hộ khẩu thường trú',
-    placeholder: 'Xã/Phường, Quận/Huyện, Tỉnh/TP',
-    widthClass: 'min-w-[240px]',
+    placeholder: 'Phường/Xã, Quận/Huyện, Tỉnh/TP',
+    widthClass: 'min-w-[210px]',
   },
   {
     key: 'dienThoai',
     letter: 'H',
     label: 'Điện thoại',
-    placeholder: '09xxxxxxxx',
-    widthClass: 'min-w-[120px]',
+    placeholder: '0900000001',
+    widthClass: 'w-32 min-w-[116px]',
     mono: true,
   },
 ]
@@ -89,6 +89,7 @@ const COLUMN_ORDER: PersonFieldKey[] = COLUMNS.map((c) => c.key)
 interface SpreadsheetTableProps {
   people: AuthorizerPerson[]
   validationMap: Record<string, RowValidationResult>
+  showEmptyErrors: boolean
   onChangePeople: (next: AuthorizerPerson[]) => void
   onPreview: (index: number) => void
   onExportExcel: () => void
@@ -98,6 +99,7 @@ interface SpreadsheetTableProps {
 export function SpreadsheetTable({
   people,
   validationMap,
+  showEmptyErrors,
   onChangePeople,
   onPreview,
   onExportExcel,
@@ -105,8 +107,33 @@ export function SpreadsheetTable({
 }: SpreadsheetTableProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileView, setMobileView] = useState<'cards' | 'table'>('cards')
-  const [focusedRowId, setFocusedRowId] = useState<string | null>(null)
+  const [focusedCell, setFocusedCell] = useState<{
+    rowId: string
+    field: PersonFieldKey
+  } | null>(null)
   const cellRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({})
+
+  // Chỉ tính highlight ô nếu ô đó đã có nội dung sai, HOẶC người dùng đã bấm xuất (showEmptyErrors)
+  const shouldHighlightCell = (
+    person: AuthorizerPerson,
+    field: PersonFieldKey,
+    issue?: { severity: 'error' | 'warning'; message: string }
+  ): boolean => {
+    if (!issue) return false
+    const val = person[field].trim()
+    if (val.length > 0) return true
+    return showEmptyErrors
+  }
+
+  const activeFocusedIssue = useMemo(() => {
+    if (!focusedCell) return null
+    const person = people.find((p) => p.id === focusedCell.rowId)
+    if (!person) return null
+    const issue = validationMap[focusedCell.rowId]?.fieldMap[focusedCell.field]
+    if (!issue) return null
+    if (!shouldHighlightCell(person, focusedCell.field, issue)) return null
+    return issue
+  }, [focusedCell, people, validationMap, showEmptyErrors])
 
   const errorRowCount = Object.values(validationMap).filter((v) => v.hasError).length
   const warningRowCount = Object.values(validationMap).filter(
@@ -630,8 +657,8 @@ export function SpreadsheetTable({
           >
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/90 dark:text-slate-300">
-                  <th className="w-10 border-r border-slate-200 px-2 py-2 text-center dark:border-slate-700/80">
+                <tr className="border-b border-slate-200 bg-slate-100/95 text-[11px] font-semibold whitespace-nowrap text-slate-600 dark:border-slate-800 dark:bg-slate-800/95 dark:text-slate-300">
+                  <th className="w-10 border-r border-slate-200 px-2.5 py-2.5 text-center dark:border-slate-700/80">
                     <input
                       type="checkbox"
                       checked={allSelected}
@@ -639,43 +666,56 @@ export function SpreadsheetTable({
                       className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-700"
                     />
                   </th>
-                  <th className="w-11 border-r border-slate-200 px-2 py-2 text-center text-slate-400 dark:border-slate-700/80">
+                  <th className="w-12 border-r border-slate-200 px-2 py-2.5 text-center text-slate-400 dark:border-slate-700/80">
                     #
                   </th>
                   {COLUMNS.map((col) => (
                     <th
                       key={col.key}
-                      className={`${col.widthClass} border-r border-slate-200 px-2.5 py-2 dark:border-slate-700/80`}
+                      className={`${col.widthClass} border-r border-slate-200 px-2.5 py-2.5 dark:border-slate-700/80`}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-slate-200/80 font-mono text-[10px] font-bold text-slate-500 dark:bg-slate-700 dark:text-slate-300">
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-slate-200/80 font-mono text-[10px] font-bold text-slate-500 dark:bg-slate-700 dark:text-slate-300">
                           {col.letter}
                         </span>
                         <span>{col.label}</span>
                       </div>
                     </th>
                   ))}
-                  <th className="w-28 px-2.5 py-2 text-right">Thao tác</th>
+                  <th className="sticky right-0 z-10 w-24 border-l border-slate-200 bg-slate-100/95 px-2.5 py-2.5 text-center shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.08)] dark:border-slate-700/80 dark:bg-slate-800/95 dark:shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.45)]">
+                    Thao tác
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                 {filteredItems.map(({ person, originalIndex }) => {
                   const rowVal = validationMap[person.id]
-                  const isFocused = focusedRowId === person.id
+                  const isFocused = focusedCell?.rowId === person.id
+                  const visibleRowIssues = rowVal
+                    ? rowVal.issues.filter((issue) =>
+                        shouldHighlightCell(
+                          person,
+                          issue.field as PersonFieldKey,
+                          issue
+                        )
+                      )
+                    : []
+                  const hasVisibleError = visibleRowIssues.some(
+                    (i) => i.severity === 'error'
+                  )
+                  const hasVisibleWarning = visibleRowIssues.some(
+                    (i) => i.severity === 'warning'
+                  )
                   return (
                     <tr
                       key={person.id}
-                      className={`transition-colors ${
+                      className={`group transition-colors ${
                         isFocused
-                          ? 'bg-indigo-50/40 dark:bg-indigo-500/10'
-                          : rowVal?.hasError
-                            ? 'bg-rose-50/35 dark:bg-rose-500/5'
-                            : rowVal?.hasWarning
-                              ? 'bg-amber-50/35 dark:bg-amber-500/5'
-                              : 'bg-white hover:bg-slate-50/70 dark:bg-slate-900/50 dark:hover:bg-slate-800/40'
+                          ? 'bg-indigo-50/40 dark:bg-indigo-500/[0.08]'
+                          : 'bg-white hover:bg-slate-50/80 dark:bg-slate-900/60 dark:hover:bg-slate-800/40'
                       }`}
                     >
-                      <td className="border-r border-slate-200/80 px-2 py-0 text-center dark:border-slate-800">
+                      <td className="border-r border-slate-200/80 px-2.5 py-0 text-center dark:border-slate-800">
                         <input
                           type="checkbox"
                           checked={person.selected}
@@ -683,24 +723,26 @@ export function SpreadsheetTable({
                           className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800"
                         />
                       </td>
-                      <td className="border-r border-slate-200/80 bg-slate-50/70 px-1.5 py-1.5 text-center font-mono text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500">
+                      <td className="border-r border-slate-200/80 bg-slate-50/60 px-1.5 py-1.5 text-center font-mono text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-500">
                         <div className="flex items-center justify-center gap-1">
                           <span>{originalIndex + 1}</span>
-                          {rowVal && (
+                          {visibleRowIssues.length > 0 && (
                             <span
-                              title={rowVal.issues
+                              title={visibleRowIssues
                                 .map(
                                   (i) =>
                                     `${i.severity === 'error' ? '[Lỗi]' : '[Cảnh báo]'} ${i.message}`
                                 )
                                 .join('\n')}
                               className={`cursor-help ${
-                                rowVal.hasError
+                                hasVisibleError
                                   ? 'text-rose-500'
-                                  : 'text-amber-500'
+                                  : hasVisibleWarning
+                                    ? 'text-amber-500'
+                                    : ''
                               }`}
                             >
-                              {rowVal.hasError ? (
+                              {hasVisibleError ? (
                                 <AlertCircle className="h-3.5 w-3.5" />
                               ) : (
                                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -711,92 +753,94 @@ export function SpreadsheetTable({
                       </td>
 
                       {COLUMNS.map((col, colIndex) => {
-                        const cellIssue = rowVal?.fieldMap[col.key]
+                        const rawIssue = rowVal?.fieldMap[col.key]
+                        const showIssue = shouldHighlightCell(
+                          person,
+                          col.key,
+                          rawIssue
+                        )
+                        const cellIssue = showIssue ? rawIssue : undefined
                         const cellHighlight =
                           cellIssue?.severity === 'error'
-                            ? 'bg-rose-100/60 ring-1 ring-inset ring-rose-400/70 dark:bg-rose-500/15 dark:ring-rose-500/50'
+                            ? 'bg-rose-50/80 ring-1 ring-inset ring-rose-400/80 dark:bg-rose-500/12 dark:ring-rose-500/55'
                             : cellIssue?.severity === 'warning'
-                              ? 'bg-amber-100/50 ring-1 ring-inset ring-amber-400/60 dark:bg-amber-500/10 dark:ring-amber-500/40'
+                              ? 'bg-amber-50/70 ring-1 ring-inset ring-amber-400/70 dark:bg-amber-500/10 dark:ring-amber-500/45'
                               : ''
                         return (
-                        <td
-                          key={col.key}
-                          title={cellIssue?.message}
-                          className={`border-r border-slate-200/80 p-0 dark:border-slate-800 ${cellHighlight}`}
-                        >
-                          {col.key === 'danhXung' ? (
-                            <select
-                              ref={(el) => {
-                                cellRefs.current[`${originalIndex}-${colIndex}`] = el
-                              }}
-                              value={person.danhXung}
-                              onFocus={() => setFocusedRowId(person.id)}
-                              onBlur={() => {
-                                setFocusedRowId(null)
-                                if (
-                                  col.key === 'ngaySinh' ||
-                                  col.key === 'ngayCap'
-                                ) {
-                                  normalizeDateCell(person.id, col.key)
+                          <td
+                            key={col.key}
+                            title={cellIssue?.message}
+                            className={`border-r border-slate-200/80 p-0 dark:border-slate-800 ${cellHighlight}`}
+                          >
+                            {col.key === 'danhXung' ? (
+                              <select
+                                ref={(el) => {
+                                  cellRefs.current[`${originalIndex}-${colIndex}`] = el
+                                }}
+                                value={person.danhXung}
+                                onFocus={() =>
+                                  setFocusedCell({ rowId: person.id, field: col.key })
                                 }
-                              }}
-                              onKeyDown={(e) =>
-                                handleCellKeyDown(e, originalIndex, colIndex)
-                              }
-                              onPaste={(e) =>
-                                handleCellPaste(e, originalIndex, colIndex)
-                              }
-                              onChange={(e) =>
-                                updateCell(person.id, 'danhXung', e.target.value)
-                              }
-                              className="h-9 w-full bg-transparent px-2 text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none focus:ring-inset dark:text-slate-100 dark:focus:bg-slate-800"
-                            >
-                              <option value="Ông" className="dark:bg-slate-900">
-                                Ông
-                              </option>
-                              <option value="Bà" className="dark:bg-slate-900">
-                                Bà
-                              </option>
-                            </select>
-                          ) : (
-                            <input
-                              ref={(el) => {
-                                cellRefs.current[`${originalIndex}-${colIndex}`] = el
-                              }}
-                              type="text"
-                              value={person[col.key]}
-                              placeholder={col.placeholder}
-                              onFocus={() => setFocusedRowId(person.id)}
-                              onBlur={() => {
-                                setFocusedRowId(null)
-                                if (
-                                  col.key === 'ngaySinh' ||
-                                  col.key === 'ngayCap'
-                                ) {
-                                  normalizeDateCell(person.id, col.key)
+                                onBlur={() => setFocusedCell(null)}
+                                onKeyDown={(e) =>
+                                  handleCellKeyDown(e, originalIndex, colIndex)
                                 }
-                              }}
-                              onKeyDown={(e) =>
-                                handleCellKeyDown(e, originalIndex, colIndex)
-                              }
-                              onPaste={(e) =>
-                                handleCellPaste(e, originalIndex, colIndex)
-                              }
-                              onChange={(e) =>
-                                updateCell(person.id, col.key, e.target.value)
-                              }
-                              className={`h-9 w-full bg-transparent px-2.5 text-xs placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none focus:ring-inset dark:placeholder:text-slate-600 dark:focus:bg-slate-800 ${
-                                col.key === 'hoTen'
-                                  ? 'font-medium text-slate-900 dark:text-slate-100'
-                                  : 'text-slate-700 dark:text-slate-200'
-                              } ${col.mono ? 'font-mono' : ''}`}
-                            />
-                          )}
-                        </td>
+                                onPaste={(e) =>
+                                  handleCellPaste(e, originalIndex, colIndex)
+                                }
+                                onChange={(e) =>
+                                  updateCell(person.id, 'danhXung', e.target.value)
+                                }
+                                className="h-9 w-full bg-transparent px-2 text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none focus:ring-inset dark:text-slate-100 dark:focus:bg-slate-800"
+                              >
+                                <option value="Ông" className="dark:bg-slate-900">
+                                  Ông
+                                </option>
+                                <option value="Bà" className="dark:bg-slate-900">
+                                  Bà
+                                </option>
+                              </select>
+                            ) : (
+                              <input
+                                ref={(el) => {
+                                  cellRefs.current[`${originalIndex}-${colIndex}`] = el
+                                }}
+                                type="text"
+                                value={person[col.key]}
+                                placeholder={col.placeholder}
+                                onFocus={() =>
+                                  setFocusedCell({ rowId: person.id, field: col.key })
+                                }
+                                onBlur={() => {
+                                  setFocusedCell(null)
+                                  if (
+                                    col.key === 'ngaySinh' ||
+                                    col.key === 'ngayCap'
+                                  ) {
+                                    normalizeDateCell(person.id, col.key)
+                                  }
+                                }}
+                                onKeyDown={(e) =>
+                                  handleCellKeyDown(e, originalIndex, colIndex)
+                                }
+                                onPaste={(e) =>
+                                  handleCellPaste(e, originalIndex, colIndex)
+                                }
+                                onChange={(e) =>
+                                  updateCell(person.id, col.key, e.target.value)
+                                }
+                                className={`h-9 w-full bg-transparent px-2.5 text-xs placeholder:text-slate-400/70 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none focus:ring-inset dark:placeholder:text-slate-600 dark:focus:bg-slate-800 ${
+                                  col.key === 'hoTen'
+                                    ? 'font-medium text-slate-900 dark:text-slate-100'
+                                    : 'text-slate-700 dark:text-slate-200'
+                                } ${col.mono ? 'font-mono' : ''}`}
+                              />
+                            )}
+                          </td>
                         )
                       })}
 
-                      <td className="px-2 py-1 text-right">
+                      <td className="sticky right-0 z-10 border-l border-slate-200/80 bg-white px-2 py-1 text-center shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.06)] group-hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:shadow-[-6px_0_12px_-6px_rgba(0,0,0,0.45)] dark:group-hover:bg-slate-800">
                         <div className="inline-flex items-center gap-0.5">
                           <button
                             onClick={() => onPreview(originalIndex)}
@@ -826,6 +870,24 @@ export function SpreadsheetTable({
                 })}
               </tbody>
             </table>
+
+            {/* Thanh trạng thái ô đang chọn (hiện rõ lý do lỗi/cảnh báo thay vì chỉ hover) */}
+            {activeFocusedIssue && (
+              <div
+                className={`flex items-center gap-2 border-t px-4 py-2 text-xs font-medium ${
+                  activeFocusedIssue.severity === 'error'
+                    ? 'border-rose-200 bg-rose-50/90 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
+                    : 'border-amber-200 bg-amber-50/90 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
+                }`}
+              >
+                {activeFocusedIssue.severity === 'error' ? (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{activeFocusedIssue.message}</span>
+              </div>
+            )}
           </div>
         </>
       )}

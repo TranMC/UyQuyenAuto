@@ -1,6 +1,6 @@
 [package]
 name = "uy-quyen-app"
-version = "2.0.0"
+version = "2.1.0"
 description = "Ứng dụng tạo Giấy Ủy Quyền hàng loạt từ Excel"
 authors = [""]
 edition = "2021"
