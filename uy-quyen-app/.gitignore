@@ -156,8 +156,6 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-template.docx
-
 # Frontend dependencies & build outputs
 node_modules/
 dist/
