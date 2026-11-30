@@ -20,7 +20,15 @@
 
 ### Vị trí lưu Profile
 
-Khi lưu hoặc import Profile trong bản Desktop, ứng dụng sẽ tự động tạo và cập nhật file `profiles.json` ngay trong cùng thư mục chứa `uy-quyen-app.exe`. Bạn có thể copy kèm file `profiles.json` khi chuyển sang máy khác.
+Khi lưu hoặc import Profile trong bản Desktop, ứng dụng sẽ tự động tạo và cập nhật file `profiles.json` ngay trong cùng thư mục chứa `uy-quyen-app.exe`. Bạn có thể copy kèm file `profiles.json` khi chuyển sang máy khác. Với bản Web trên GitHub Pages, Profile được lưu cục bộ trong `localStorage` của trình duyệt và có thể sao lưu qua chức năng Import/Export `.json`.
+
+## Xuất bản bản Web lên GitHub Pages
+
+Repository đã cấu hình sẵn workflow tại `.github/workflows/deploy-pages.yml` để tự động chạy test, build và xuất bản thư mục `uy-quyen-app/dist` mỗi khi push lên nhánh `main`.
+
+1. Trên GitHub, mở repository và vào **Settings** -> **Pages**.
+2. Tại mục **Build and deployment** -> **Source**, chọn **GitHub Actions**.
+3. Push thay đổi lên nhánh `main` (hoặc chạy thủ công workflow trong tab **Actions**). Trang web sẽ hoạt động tại `https://tranmc.github.io/UyQuyenAuto/`.
 
 ## Phát triển và đóng gói từ mã nguồn
 

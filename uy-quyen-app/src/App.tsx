@@ -31,7 +31,7 @@ import {
 } from './utils/excel'
 import { validateCommonConfig, validatePeopleDetailed } from './utils/validation'
 import { generateMergedDocx, generateZipOfDocx } from './utils/docxGenerator'
-import { saveBlobFile } from './utils/saveFile'
+import { isTauriRuntime, saveBlobFile } from './utils/saveFile'
 import {
   createProfilesExportBlob,
   loadLocalStorageProfileStore,
@@ -172,7 +172,7 @@ export default function App() {
 
   const getTemplateBuffer = async (): Promise<ArrayBuffer> => {
     if (templateBufferRef.current) return templateBufferRef.current
-    const res = await fetch('/template.docx')
+    const res = await fetch(`${import.meta.env.BASE_URL}template.docx`)
     if (!res.ok) {
       throw new Error('Không tải được file mẫu Word (template.docx).')
     }
@@ -211,7 +211,12 @@ export default function App() {
       },
     }
     persistStore([newProfile, ...profiles], newProfile.id)
-    notify('success', `Đã lưu Profile "${name}" (profiles.json).`)
+    notify(
+      'success',
+      isTauriRuntime()
+        ? `Đã lưu Profile "${name}" (profiles.json).`
+        : `Đã lưu Profile "${name}" vào bộ nhớ trình duyệt.`
+    )
   }
 
   const handleUpdateProfile = (profileId: string) => {
@@ -262,7 +267,9 @@ export default function App() {
       })
       notify(
         'success',
-        `Đã import ${mergedImported.length} Profile và lưu vào profiles.json.`
+        isTauriRuntime()
+          ? `Đã import ${mergedImported.length} Profile và lưu vào profiles.json.`
+          : `Đã import ${mergedImported.length} Profile vào bộ nhớ trình duyệt.`
       )
     } catch (err) {
       notify(
